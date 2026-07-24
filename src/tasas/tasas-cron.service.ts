@@ -29,6 +29,13 @@ export class TasasCronService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
+    if (!acquireLock()) {
+      this.logger.warn(
+        '⛔ Otra instancia ya lidera el cron. Esta instancia no programará el timer.',
+      );
+      return;
+    }
+
     this.logger.log('✅ Cron habilitado, programando primera corrida...');
     this.programarSiguiente(this.randomEntre(30_000, 90_000));
   }
@@ -38,6 +45,7 @@ export class TasasCronService implements OnModuleInit, OnModuleDestroy {
     if (this.timeoutRef) {
       clearTimeout(this.timeoutRef);
     }
+    releaseLock();
   }
 
   private randomEntre(min: number, max: number): number {
@@ -59,11 +67,6 @@ export class TasasCronService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async guardarSnapshotPeriodico() {
-    if (!acquireLock()) {
-      this.logger.warn('Ya hay otra instancia ejecutando el snapshot. Se omite.');
-      return;
-    }
-
     try {
       if (this.tasasHistoryService.yaSeEjecutoRecientemente(5)) {
         this.logger.warn('Ya existe un snapshot muy reciente. Se omite.');
@@ -80,8 +83,6 @@ export class TasasCronService implements OnModuleInit, OnModuleDestroy {
       );
     } catch (error) {
       this.logger.error('Error guardando snapshot periódico', error as Error);
-    } finally {
-      releaseLock();
     }
   }
 }
