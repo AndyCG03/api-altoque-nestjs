@@ -1,133 +1,208 @@
-import {
-  BadGatewayException,
-  InternalServerErrorException,
-  Injectable,
-} from '@nestjs/common';
-import { HttpService } from '@nestjs/axios';
-import { ConfigService } from '@nestjs/config';
-import { AxiosError } from 'axios';
-import { firstValueFrom } from 'rxjs';
+import { Injectable } from '@nestjs/common';
+import { DatabaseService } from '../database.service';
 
-interface TrmiQuery {
-  date_from?: string;
-  date_to?: string;
-}
-
-export interface TasasSnapshot {
-  tasas: Record<string, number>;
+export interface TasaHistoricaPunto {
   fecha: Date;
-  raw: unknown;
+  valor: number;
 }
 
 @Injectable()
-export class TasasService {
-  constructor(
-    private readonly httpService: HttpService,
-    private readonly configService: ConfigService,
-  ) {}
+export class TasasHistoryService {
+  constructor(private readonly db: DatabaseService) {}
 
-  async getTasas(query: TrmiQuery) {
-    const baseUrl =
-      this.configService.get<string>('ELTOQUE_API_URL') ??
-      'https://tasas.eltoque.com';
-    const token = this.configService.get<string>('ELTOQUE_API_TOKEN');
+  guardarSnapshot(snapshotDate: Date, tasas: Record<string, number>) {
+    const entries = Object.entries(tasas)
+      .filter(([, valor]) => Number.isFinite(valor))
+      .map(([moneda, valor]) => ({
+        moneda,
+        valor,
+        fecha: snapshotDate.toISOString(),
+      }));
 
-    if (!token) {
-      throw new InternalServerErrorException(
-        'Falta configurar ELTOQUE_API_TOKEN en las variables de entorno',
-      );
+    if (entries.length === 0) {
+      return { created: 0 };
     }
 
-    try {
-      const response = await firstValueFrom(
-        this.httpService.get(`${baseUrl}/v1/trmi`, {
-          params: query,
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
-            Accept: 'application/json, text/plain, */*',
-            'Accept-Language': 'es-CU,es;q=0.9,en;q=0.8',
-            'Cache-Control': 'no-cache',
-            Referer: 'https://tasas.eltoque.com/',
-            Authorization: `Bearer ${token}`,
-          },
-          timeout: 15_000,
-          decompress: true,
-        }),
-      );
-
-      return response.data;
-    } catch (error) {
-      const axiosError = error as AxiosError;
-
-      if (axiosError.response) {
-        const data = axiosError.response.data as string | object;
-        const esCloudflare =
-          typeof data === 'string' && data.includes('Just a moment');
-
-        if (esCloudflare) {
-          throw new BadGatewayException(
-            'Cloudflare bloqueó la petición. Se reintentará en el próximo ciclo del cron.',
-          );
-        }
-
-        throw new BadGatewayException({
-          statusCode: axiosError.response.status,
-          message: data,
-        });
-      }
-
-      throw new BadGatewayException(
-        'No se pudo contactar con la API de elTOQUE',
+    this.db.begin();
+    for (const entry of entries) {
+      this.db.exec(
+        'INSERT INTO tasas_historica (moneda, valor, fecha) VALUES (?, ?, ?)',
+        [entry.moneda, entry.valor, entry.fecha],
       );
     }
+    this.db.commit();
+
+    return { created: entries.length };
   }
 
-  async getLatestSnapshot(query: TrmiQuery = {}): Promise<TasasSnapshot> {
-    const data = await this.getTasas(query);
-    const tasas = this.extractRates(data);
-    const fecha = this.extractDate(data);
+  getHistorial(
+    moneda: string,
+    desde: Date,
+    hasta: Date,
+    soloCambios = false,
+  ): TasaHistoricaPunto[] {
+    const filas = this.db.queryAll(
+      'SELECT fecha, valor FROM tasas_historica WHERE moneda = ? AND fecha BETWEEN ? AND ? ORDER BY fecha ASC',
+      [moneda, desde.toISOString(), hasta.toISOString()],
+    );
+
+    const puntos = filas.map((f) => ({
+      fecha: new Date(f.fecha as string),
+      valor: f.valor as number,
+    }));
+
+    if (soloCambios) {
+      return puntos.filter(
+        (p, i) => i === 0 || p.valor !== puntos[i - 1].valor,
+      );
+    }
+
+    return puntos;
+  }
+
+  getVariacion(moneda: string, desde: Date, hasta: Date) {
+    const datos = this.getHistorial(moneda, desde, hasta);
+
+    if (datos.length === 0) {
+      return null;
+    }
+
+    const inicial = datos[0].valor;
+    const final = datos[datos.length - 1].valor;
+    const variacionAbsoluta = final - inicial;
+    const variacionPorcentual =
+      inicial === 0 ? 0 : (variacionAbsoluta / inicial) * 100;
 
     return {
-      tasas,
-      fecha,
-      raw: data,
+      moneda,
+      valor_inicial: inicial,
+      valor_final: final,
+      variacion_absoluta: variacionAbsoluta,
+      variacion_porcentual: Number(variacionPorcentual.toFixed(2)),
     };
   }
 
-  private extractRates(data: any): Record<string, number> {
-    const tasas = data?.tasas ?? {};
+  /**
+   * Determina la dirección del ULTIMO MOVIMIENTO REAL de una moneda,
+   * ignorando lecturas repetidas/estables. Recorre las ultimas filas desde
+   * la mas reciente hacia atras hasta encontrar el primer valor distinto
+   * al actual.
+   */
+  getTendencia(moneda: string): 'subida' | 'bajada' | 'estable' | null {
+    const filas = this.db.queryAll(
+      'SELECT valor FROM tasas_historica WHERE moneda = ? ORDER BY fecha DESC LIMIT 50',
+      [moneda],
+    );
 
-    if (typeof tasas !== 'object' || tasas === null) {
-      return {};
+    if (filas.length === 0) {
+      return null;
     }
 
-    return Object.entries(tasas).reduce<Record<string, number>>(
-      (acc, [moneda, valor]) => {
-        const numero = Number(valor);
-        if (Number.isFinite(numero)) {
-          acc[moneda] = numero;
-        }
-        return acc;
-      },
-      {},
-    );
-  }
+    const actual = filas[0].valor as number;
 
-  private extractDate(data: any): Date {
-    if (data?.date) {
-      const hour = data.hour ?? 0;
-      const minutes = data.minutes ?? 0;
-      const seconds = data.seconds ?? 0;
-      const iso = `${data.date}T${String(hour).padStart(2, '0')}:${String(
-        minutes,
-      ).padStart(2, '0')}:${String(seconds).padStart(2, '0')}Z`;
-      const parsed = new Date(iso);
-      if (!Number.isNaN(parsed.getTime())) {
-        return parsed;
+    for (let i = 1; i < filas.length; i++) {
+      const anterior = filas[i].valor as number;
+      if (anterior !== actual) {
+        return actual > anterior ? 'subida' : 'bajada';
       }
     }
 
-    return new Date();
+    // Las ultimas 50 lecturas son todas iguales: no hay movimiento reciente.
+    return 'estable';
+  }
+
+  getTendencias(
+    monedas: string[],
+  ): Record<string, 'subida' | 'bajada' | 'estable' | null> {
+    return monedas.reduce<
+      Record<string, 'subida' | 'bajada' | 'estable' | null>
+    >((acc, moneda) => {
+      acc[moneda] = this.getTendencia(moneda);
+      return acc;
+    }, {});
+  }
+
+  existeRegistro(moneda: string, fecha: Date) {
+    const row = this.db.queryOne(
+      'SELECT id FROM tasas_historica WHERE moneda = ? AND fecha = ? LIMIT 1',
+      [moneda, fecha.toISOString()],
+    );
+
+    return row ?? null;
+  }
+
+  /**
+   * Usado por el script de backfill: permite saltar dias que ya
+   * fueron guardados previamente, para poder reanudar sin duplicar.
+   */
+  existeDia(fecha: Date): boolean {
+    const row = this.db.queryOne(
+      'SELECT id FROM tasas_historica WHERE fecha = ? LIMIT 1',
+      [fecha.toISOString()],
+    );
+    return row !== null;
+  }
+
+  /**
+   * Usado por el cron para detectar si ya se guardo un snapshot
+   * hace muy poco (proteccion extra ante instancias duplicadas).
+   */
+  yaSeEjecutoRecientemente(minutos: number): boolean {
+    const limite = new Date(Date.now() - minutos * 60 * 1000).toISOString();
+    const row = this.db.queryOne(
+      'SELECT id FROM tasas_historica WHERE created_at >= ? LIMIT 1',
+      [limite],
+    );
+    return row !== null;
+  }
+
+  /**
+   * Trae el snapshot mas reciente guardado en la base de datos.
+   * Es lo que ahora sirve el endpoint publico GET /tasas,
+   * en vez de llamar a elTOQUE en tiempo real.
+   */
+  getUltimoSnapshot(): { fecha: string; tasas: Record<string, number> } | null {
+    const ultimaFecha = this.db.queryOne(
+      'SELECT MAX(fecha) as fecha FROM tasas_historica',
+    );
+
+    if (!ultimaFecha || !ultimaFecha.fecha) {
+      return null;
+    }
+
+    const filas = this.db.queryAll(
+      'SELECT moneda, valor FROM tasas_historica WHERE fecha = ?',
+      [ultimaFecha.fecha as string],
+    );
+
+    const tasas = filas.reduce<Record<string, number>>((acc, fila) => {
+      acc[fila.moneda as string] = fila.valor as number;
+      return acc;
+    }, {});
+
+    return { fecha: ultimaFecha.fecha as string, tasas };
+  }
+
+  /**
+   * Informacion de diagnostico: cuantos registros hay, y el rango de
+   * fechas cubierto. Util para verificar si el historico se esta
+   * borrando entre deploys/reinicios.
+   */
+  getDbInfo() {
+    const total = this.db.queryOne(
+      'SELECT COUNT(*) as total FROM tasas_historica',
+    );
+    const masAntiguo = this.db.queryOne(
+      'SELECT MIN(fecha) as fecha FROM tasas_historica',
+    );
+    const masReciente = this.db.queryOne(
+      'SELECT MAX(fecha) as fecha FROM tasas_historica',
+    );
+
+    return {
+      total: total?.total ?? 0,
+      masAntiguo: masAntiguo?.fecha ?? null,
+      masReciente: masReciente?.fecha ?? null,
+    };
   }
 }

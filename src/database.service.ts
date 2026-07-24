@@ -10,12 +10,19 @@ interface Row {
 @Injectable()
 export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DatabaseService.name);
-  private db: ReturnType<typeof initSqlJs> extends Promise<infer P>
+  private db!: ReturnType<typeof initSqlJs> extends Promise<infer P>
     ? P extends { Database: new (...args: never[]) => infer D }
       ? D
       : never
     : never;
-  private dbPath: string;
+  private dbPath!: string;
+
+  // Debounce de escritura: evita bloquear el event loop escribiendo el
+  // archivo completo en cada commit. Varias escrituras seguidas (por
+  // ejemplo, varias monedas del mismo snapshot) se agrupan en un solo write.
+  private persistTimer: NodeJS.Timeout | null = null;
+  private pendingPersist = false;
+  private readonly PERSIST_DEBOUNCE_MS = 500;
 
   async onModuleInit() {
     const SQL = await initSqlJs();
@@ -42,17 +49,52 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       'CREATE INDEX IF NOT EXISTS idx_moneda_fecha ON tasas_historica (moneda, fecha)',
     );
 
-    this.persist();
+    this.persistSync();
   }
 
   onModuleDestroy() {
-    this.persist();
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    // Al apagar sí queremos garantizar que se escriba antes de cerrar.
+    this.persistSync();
     this.db.close();
   }
 
+  /**
+   * Escritura asíncrona y agrupada (debounce). Úsala en el flujo normal
+   * (cron, inserciones) para no bloquear el event loop mientras atiende
+   * peticiones HTTP como GET /tasas.
+   */
   persist(): void {
+    this.pendingPersist = true;
+    if (this.persistTimer) return;
+
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      if (!this.pendingPersist) return;
+      this.pendingPersist = false;
+      this.writeToDisk();
+    }, this.PERSIST_DEBOUNCE_MS);
+  }
+
+  /**
+   * Escritura inmediata y síncrona. Solo para el arranque y el apagado
+   * del módulo, donde sí necesitamos garantizar el flush antes de continuar.
+   */
+  private persistSync(): void {
     const data = this.db.export();
     fs.writeFileSync(this.dbPath, Buffer.from(data));
+  }
+
+  private writeToDisk(): void {
+    const data = this.db.export();
+    fs.writeFile(this.dbPath, Buffer.from(data), (err) => {
+      if (err) {
+        this.logger.error('Error escribiendo la base de datos en disco', err);
+      }
+    });
   }
 
   queryAll(sql: string, params: (number | string | null)[] = []): Row[] {

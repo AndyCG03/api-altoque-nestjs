@@ -82,6 +82,46 @@ export class TasasHistoryService {
     };
   }
 
+  /**
+   * Determina la dirección del ULTIMO MOVIMIENTO REAL de una moneda,
+   * ignorando lecturas repetidas/estables. Recorre las ultimas filas desde
+   * la mas reciente hacia atras hasta encontrar el primer valor distinto
+   * al actual.
+   */
+  getTendencia(moneda: string): 'subida' | 'bajada' | 'estable' | null {
+    const filas = this.db.queryAll(
+      'SELECT valor FROM tasas_historica WHERE moneda = ? ORDER BY fecha DESC LIMIT 50',
+      [moneda],
+    );
+
+    if (filas.length === 0) {
+      return null;
+    }
+
+    const actual = filas[0].valor as number;
+
+    for (let i = 1; i < filas.length; i++) {
+      const anterior = filas[i].valor as number;
+      if (anterior !== actual) {
+        return actual > anterior ? 'subida' : 'bajada';
+      }
+    }
+
+    // Las ultimas 50 lecturas son todas iguales: no hay movimiento reciente.
+    return 'estable';
+  }
+
+  getTendencias(
+    monedas: string[],
+  ): Record<string, 'subida' | 'bajada' | 'estable' | null> {
+    return monedas.reduce<
+      Record<string, 'subida' | 'bajada' | 'estable' | null>
+    >((acc, moneda) => {
+      acc[moneda] = this.getTendencia(moneda);
+      return acc;
+    }, {});
+  }
+
   existeRegistro(moneda: string, fecha: Date) {
     const row = this.db.queryOne(
       'SELECT id FROM tasas_historica WHERE moneda = ? AND fecha = ? LIMIT 1',
@@ -92,7 +132,7 @@ export class TasasHistoryService {
   }
 
   /**
-   * Usado por el script de backfill: permite saltar días que ya
+   * Usado por el script de backfill: permite saltar dias que ya
    * fueron guardados previamente, para poder reanudar sin duplicar.
    */
   existeDia(fecha: Date): boolean {
@@ -104,8 +144,8 @@ export class TasasHistoryService {
   }
 
   /**
-   * Usado por el cron para detectar si ya se guardó un snapshot
-   * hace muy poco (protección extra ante instancias duplicadas).
+   * Usado por el cron para detectar si ya se guardo un snapshot
+   * hace muy poco (proteccion extra ante instancias duplicadas).
    */
   yaSeEjecutoRecientemente(minutos: number): boolean {
     const limite = new Date(Date.now() - minutos * 60 * 1000).toISOString();
@@ -117,8 +157,8 @@ export class TasasHistoryService {
   }
 
   /**
-   * Trae el snapshot más reciente guardado en la base de datos.
-   * Es lo que ahora sirve el endpoint público GET /tasas,
+   * Trae el snapshot mas reciente guardado en la base de datos.
+   * Es lo que ahora sirve el endpoint publico GET /tasas,
    * en vez de llamar a elTOQUE en tiempo real.
    */
   getUltimoSnapshot(): { fecha: string; tasas: Record<string, number> } | null {
@@ -144,8 +184,8 @@ export class TasasHistoryService {
   }
 
   /**
-   * Información de diagnóstico: cuántos registros hay, y el rango de
-   * fechas cubierto. Útil para verificar si el histórico se está
+   * Informacion de diagnostico: cuantos registros hay, y el rango de
+   * fechas cubierto. Util para verificar si el historico se esta
    * borrando entre deploys/reinicios.
    */
   getDbInfo() {

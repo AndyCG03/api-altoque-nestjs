@@ -16,7 +16,7 @@ export class TasasController {
   @ApiOperation({
     summary: 'Obtener las últimas tasas guardadas',
     description:
-      'Devuelve el snapshot más reciente guardado en la base de datos. Ya no consulta a elTOQUE en tiempo real; los datos se actualizan periódicamente por un cron job interno.',
+      'Devuelve el snapshot más reciente guardado en la base de datos, junto con la tendencia (subida/bajada/estable) del último movimiento real de cada moneda. Ya no consulta a elTOQUE en tiempo real; los datos se actualizan periódicamente por un cron job interno.',
   })
   @ApiOkResponse({
     description: 'Último snapshot de tasas guardado.',
@@ -34,10 +34,15 @@ export class TasasController {
       );
     }
 
+    const tendencias = this.tasasHistoryService.getTendencias(
+      Object.keys(snapshot.tasas),
+    );
+
     return {
       fecha: snapshot.fecha,
       ultima_actualizacion: snapshot.fecha,
       tasas: snapshot.tasas,
+      tendencias,
     };
   }
 

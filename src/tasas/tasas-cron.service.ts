@@ -56,9 +56,10 @@ export class TasasCronService implements OnModuleInit, OnModuleDestroy {
     if (this.detenido) return;
 
     this.timeoutRef = setTimeout(async () => {
-      await this.guardarSnapshotPeriodico();
+      const delayForzado = await this.guardarSnapshotPeriodico();
 
-      const proximoIntervalo = this.randomEntre(MIN_INTERVALO_MS, MAX_INTERVALO_MS);
+      const proximoIntervalo =
+        delayForzado ?? this.randomEntre(MIN_INTERVALO_MS, MAX_INTERVALO_MS);
       this.logger.log(
         `Próxima actualización en ~${Math.round(proximoIntervalo / 60000)} min`,
       );
@@ -66,11 +67,15 @@ export class TasasCronService implements OnModuleInit, OnModuleDestroy {
     }, delayMs);
   }
 
-  private async guardarSnapshotPeriodico() {
+  /**
+   * Ejecuta el snapshot. Devuelve null si se debe usar el intervalo normal,
+   * o un delay específico si se debe forzar una espera más larga (rate limit).
+   */
+  private async guardarSnapshotPeriodico(): Promise<number | null> {
     try {
       if (this.tasasHistoryService.yaSeEjecutoRecientemente(5)) {
         this.logger.warn('Ya existe un snapshot muy reciente. Se omite.');
-        return;
+        return null;
       }
 
       const snapshot = await this.tasasService.getLatestSnapshot();
@@ -83,6 +88,14 @@ export class TasasCronService implements OnModuleInit, OnModuleDestroy {
       );
     } catch (error) {
       this.logger.error('Error guardando snapshot periódico', error as Error);
+      const msg = (error as Error).message ?? '';
+      if (msg.includes('rate limit')) {
+        this.logger.warn(
+          'Rate limit de elTOQUE. Forzando espera de ~60 min.',
+        );
+        return this.randomEntre(55 * 60 * 1000, 65 * 60 * 1000);
+      }
     }
+    return null;
   }
 }
