@@ -16,7 +16,7 @@ export class TasasController {
   @ApiOperation({
     summary: 'Obtener las últimas tasas guardadas',
     description:
-      'Devuelve el snapshot más reciente guardado en la base de datos. Ya no consulta a elTOQUE en tiempo real; los datos se actualizan cada 5 minutos por un cron job interno.',
+      'Devuelve el snapshot más reciente guardado en la base de datos. Ya no consulta a elTOQUE en tiempo real; los datos se actualizan periódicamente por un cron job interno.',
   })
   @ApiOkResponse({
     description: 'Último snapshot de tasas guardado.',
@@ -30,11 +30,15 @@ export class TasasController {
 
     if (!snapshot) {
       throw new BadRequestException(
-        'Aún no hay datos guardados. Espera al próximo snapshot del cron (cada 5 minutos).',
+        'Aún no hay datos guardados. Espera al próximo snapshot del cron.',
       );
     }
 
-    return snapshot;
+    return {
+      fecha: snapshot.fecha,
+      ultima_actualizacion: snapshot.fecha,
+      tasas: snapshot.tasas,
+    };
   }
 
   @ApiOperation({
@@ -57,6 +61,20 @@ export class TasasController {
     required: true,
     example: '2026-07-01',
   })
+  @ApiQuery({
+    name: 'solo_cambios',
+    required: false,
+    example: 'true',
+    description:
+      'Si es true, filtra puntos consecutivos con el mismo valor (solo devuelve cuando hay cambio).',
+  })
+  @ApiQuery({
+    name: 'incluir_variacion',
+    required: false,
+    example: 'true',
+    description:
+      'Si es true, incluye un campo variacion con el cálculo de variación en el rango.',
+  })
   @ApiOkResponse({
     description: 'Lista ordenada de puntos para graficar.',
   })
@@ -65,6 +83,8 @@ export class TasasController {
     @Query('moneda') moneda?: string,
     @Query('desde') desde?: string,
     @Query('hasta') hasta?: string,
+    @Query('solo_cambios') soloCambios?: string,
+    @Query('incluir_variacion') incluirVariacion?: string,
   ) {
     if (!moneda || !desde || !hasta) {
       throw new BadRequestException('Debes enviar moneda, desde y hasta');
@@ -78,12 +98,26 @@ export class TasasController {
     }
 
     hastaDate.setUTCHours(23, 59, 59, 999);
+    const monedaNorm = moneda.toUpperCase();
 
-    return this.tasasHistoryService.getHistorial(
-      moneda.toUpperCase(),
+    const datos = this.tasasHistoryService.getHistorial(
+      monedaNorm,
       desdeDate,
       hastaDate,
+      soloCambios === 'true',
     );
+
+    const response: Record<string, unknown> = { datos };
+
+    if (incluirVariacion === 'true') {
+      response.variacion = this.tasasHistoryService.getVariacion(
+        monedaNorm,
+        desdeDate,
+        hastaDate,
+      );
+    }
+
+    return response;
   }
 
   @ApiOperation({
@@ -128,7 +162,7 @@ export class TasasController {
 
     hastaDate.setUTCHours(23, 59, 59, 999);
 
-    const variacion = await this.tasasHistoryService.getVariacion(
+    const variacion = this.tasasHistoryService.getVariacion(
       moneda.toUpperCase(),
       desdeDate,
       hastaDate,

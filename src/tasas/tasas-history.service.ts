@@ -35,16 +35,29 @@ export class TasasHistoryService {
     return { created: entries.length };
   }
 
-  getHistorial(moneda: string, desde: Date, hasta: Date): TasaHistoricaPunto[] {
+  getHistorial(
+    moneda: string,
+    desde: Date,
+    hasta: Date,
+    soloCambios = false,
+  ): TasaHistoricaPunto[] {
     const filas = this.db.queryAll(
       'SELECT fecha, valor FROM tasas_historica WHERE moneda = ? AND fecha BETWEEN ? AND ? ORDER BY fecha ASC',
       [moneda, desde.toISOString(), hasta.toISOString()],
     );
 
-    return filas.map((f) => ({
+    const puntos = filas.map((f) => ({
       fecha: new Date(f.fecha as string),
       valor: f.valor as number,
     }));
+
+    if (soloCambios) {
+      return puntos.filter(
+        (p, i) => i === 0 || p.valor !== puntos[i - 1].valor,
+      );
+    }
+
+    return puntos;
   }
 
   getVariacion(moneda: string, desde: Date, hasta: Date) {
