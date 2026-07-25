@@ -30,6 +30,9 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     this.dbPath = process.env.DATABASE_PATH ?? path.join(process.cwd(), 'data.db');
     this.logger.log(`Abriendo base de datos: ${this.dbPath}`);
 
+    const dbDir = path.dirname(this.dbPath);
+    fs.mkdirSync(dbDir, { recursive: true });
+
     if (fs.existsSync(this.dbPath)) {
       const buffer = fs.readFileSync(this.dbPath);
       this.db = new SQL.Database(buffer);
@@ -126,6 +129,8 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
   commit(): void {
     this.db.run('COMMIT');
-    this.persist();
+    // En producción priorizamos durabilidad sobre latencia: cada snapshot
+    // se escribe inmediatamente para evitar perder datos en reinicios/redeploys.
+    this.persistSync();
   }
 }
