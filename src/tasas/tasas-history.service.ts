@@ -148,7 +148,10 @@ export class TasasHistoryService {
    * hace muy poco (proteccion extra ante instancias duplicadas).
    */
   yaSeEjecutoRecientemente(minutos: number): boolean {
-    const limite = new Date(Date.now() - minutos * 60 * 1000).toISOString();
+    const limite = new Date(Date.now() - minutos * 60 * 1000)
+      .toISOString()
+      .replace('T', ' ')
+      .replace(/\.\d{3}Z$/, '');
     const row = this.db.queryOne(
       'SELECT id FROM tasas_historica WHERE created_at >= ? LIMIT 1',
       [limite],

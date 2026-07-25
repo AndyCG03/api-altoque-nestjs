@@ -125,11 +125,12 @@ export class TasasService {
   }
 
   private extractDate(data: any): Date {
-    if (data?.date) {
+    const dateStr = data?.date ?? data?.fecha;
+    if (dateStr) {
       const hour = data.hour ?? 0;
       const minutes = data.minutes ?? 0;
       const seconds = data.seconds ?? 0;
-      const iso = `${data.date}T${String(hour).padStart(2, '0')}:${String(
+      const iso = `${dateStr}T${String(hour).padStart(2, '0')}:${String(
         minutes,
       ).padStart(2, '0')}:${String(seconds).padStart(2, '0')}Z`;
       const parsed = new Date(iso);

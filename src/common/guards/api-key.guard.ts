@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request } from 'express';
+import * as crypto from 'crypto';
 
 @Injectable()
 export class ApiKeyGuard implements CanActivate {
@@ -15,13 +16,18 @@ export class ApiKeyGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<Request>();
     const apiKey = request.headers['x-api-key'] as string | undefined;
 
-    const expectedKey = this.configService.get<string>('ELTOQUE_API_TOKEN');
+    const expectedHash = this.configService.get<string>('API_KEY_HASH');
 
-    if (!expectedKey) {
+    if (!expectedHash) {
       return true;
     }
 
-    if (!apiKey || apiKey !== expectedKey) {
+    const incomingHash = crypto
+      .createHash('sha256')
+      .update(apiKey ?? '')
+      .digest('hex');
+
+    if (!incomingHash || incomingHash !== expectedHash) {
       throw new UnauthorizedException('API key inválida o ausente');
     }
 
