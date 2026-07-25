@@ -34,10 +34,14 @@ export class TasasController {
       );
     }
 
+    const monedas = Object.keys(snapshot.tasas);
+    const tendencias = this.tasasHistoryService.getTendencias(monedas);
+
     return {
       fecha: snapshot.fecha,
       ultima_actualizacion: snapshot.fecha,
       tasas: snapshot.tasas,
+      tendencias,
     };
   }
 

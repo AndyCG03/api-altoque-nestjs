@@ -6,6 +6,12 @@ export interface TasaHistoricaPunto {
   valor: number;
 }
 
+export interface TendenciaInfo {
+  direccion: 'subida' | 'bajada' | 'estable';
+  diferencia: number;
+  valor_anterior: number | null;
+}
+
 @Injectable()
 export class TasasHistoryService {
   constructor(private readonly db: DatabaseService) {}
@@ -83,12 +89,12 @@ export class TasasHistoryService {
   }
 
   /**
-   * Determina la dirección del ULTIMO MOVIMIENTO REAL de una moneda,
+   * Determina el ULTIMO MOVIMIENTO REAL de una moneda con su diferencia,
    * ignorando lecturas repetidas/estables. Recorre las ultimas filas desde
    * la mas reciente hacia atras hasta encontrar el primer valor distinto
    * al actual.
    */
-  getTendencia(moneda: string): 'subida' | 'bajada' | 'estable' | null {
+  getTendencia(moneda: string): TendenciaInfo | null {
     const filas = this.db.queryAll(
       'SELECT valor FROM tasas_historica WHERE moneda = ? ORDER BY fecha DESC LIMIT 50',
       [moneda],
@@ -103,23 +109,32 @@ export class TasasHistoryService {
     for (let i = 1; i < filas.length; i++) {
       const anterior = filas[i].valor as number;
       if (anterior !== actual) {
-        return actual > anterior ? 'subida' : 'bajada';
+        return {
+          direccion: actual > anterior ? 'subida' : 'bajada',
+          diferencia: Math.abs(actual - anterior),
+          valor_anterior: anterior,
+        };
       }
     }
 
     // Las ultimas 50 lecturas son todas iguales: no hay movimiento reciente.
-    return 'estable';
+    return {
+      direccion: 'estable',
+      diferencia: 0,
+      valor_anterior: filas[filas.length - 1].valor as number,
+    };
   }
 
   getTendencias(
     monedas: string[],
-  ): Record<string, 'subida' | 'bajada' | 'estable' | null> {
-    return monedas.reduce<
-      Record<string, 'subida' | 'bajada' | 'estable' | null>
-    >((acc, moneda) => {
-      acc[moneda] = this.getTendencia(moneda);
-      return acc;
-    }, {});
+  ): Record<string, TendenciaInfo | null> {
+    return monedas.reduce<Record<string, TendenciaInfo | null>>(
+      (acc, moneda) => {
+        acc[moneda] = this.getTendencia(moneda);
+        return acc;
+      },
+      {},
+    );
   }
 
   existeRegistro(moneda: string, fecha: Date) {
