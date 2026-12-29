@@ -1,11 +1,17 @@
-# alTOQUE — Tasas de cambio en Cuba
+<p align="center">
+  <img src="https://raw.githubusercontent.com/AndyCG03/andy_clemente_portfolio/main/public/projects/card-al-toque.webp" alt="Al Toque · API" width="100%">
+</p>
 
-**Desarrollado por el Ing. Andy Clemente**
+<h1 align="center">Al Toque · API</h1>
+
+<p align="center">API en NestJS para consultar tasas de cambio en Cuba</p>
+
+<p align="center">
+  <a href="https://github.com/AndyCG03/al_toque_app"><b>App</b></a>
+</p>
 
 Sistema completo de consulta de tasas de cambio en Cuba compuesto por una API
 NestJS y una app Flutter con widget nativo Android.
-
----
 
 ## Arquitectura general
 
@@ -33,8 +39,6 @@ NestJS y una app Flutter con widget nativo Android.
 │           tasas.eltoque.com (API pública)             │
 └──────────────────────────────────────────────────────┘
 ```
-
----
 
 ## API NestJS
 
@@ -87,8 +91,6 @@ npm run start:dev
 ```
 
 Swagger disponible en `http://localhost:3000/api`.
-
----
 
 ## Flutter App
 
@@ -143,8 +145,13 @@ cp .env.example .env
 flutter run
 ```
 
----
-
 ## Licencia
 
 Proyecto privado — Todos los derechos reservados.
+
+---
+
+<p align="center">
+  <sub>Desarrollado por <a href="https://andyclemente.com"><b>Andy Clemente Gago</b></a><br>
+  <a href="https://andyclemente.com">andyclemente.com</a> · <a href="https://github.com/AndyCG03">GitHub</a> · <a href="https://www.linkedin.com/in/andy-clemente-gago/">LinkedIn</a></sub>
+</p>
