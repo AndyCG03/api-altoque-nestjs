@@ -52,6 +52,12 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       'CREATE INDEX IF NOT EXISTS idx_moneda_fecha ON tasas_historica (moneda, fecha)',
     );
 
+    this.db.exec(`CREATE TABLE IF NOT EXISTS cache (
+      clave TEXT PRIMARY KEY,
+      json TEXT NOT NULL,
+      actualizado_at INTEGER NOT NULL
+    )`);
+
     this.persistSync();
   }
 
@@ -121,6 +127,26 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
   exec(sql: string, params: (number | string | null)[] = []): void {
     this.db.run(sql, params);
+  }
+
+  leerCache(clave: string): { json: string; actualizadoAt: number } | null {
+    const fila = this.queryOne(
+      'SELECT json, actualizado_at FROM cache WHERE clave = ?',
+      [clave],
+    );
+    if (!fila) return null;
+    return {
+      json: fila.json as string,
+      actualizadoAt: fila.actualizado_at as number,
+    };
+  }
+
+  guardarCache(clave: string, json: string, actualizadoAt: number): void {
+    this.exec(
+      'INSERT OR REPLACE INTO cache (clave, json, actualizado_at) VALUES (?, ?, ?)',
+      [clave, json, actualizadoAt],
+    );
+    this.persist();
   }
 
   begin(): void {

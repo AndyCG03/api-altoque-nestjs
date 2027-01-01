@@ -7,16 +7,20 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { TasasHistoryService } from './tasas-history.service';
+import { MercadoService } from '../mercado/mercado.service';
 
 @ApiTags('tasas')
 @Controller('tasas')
 export class TasasController {
-  constructor(private readonly tasasHistoryService: TasasHistoryService) {}
+  constructor(
+    private readonly tasasHistoryService: TasasHistoryService,
+    private readonly mercado: MercadoService,
+  ) {}
 
   @ApiOperation({
     summary: 'Obtener las últimas tasas guardadas',
     description:
-      'Devuelve el snapshot más reciente guardado en la base de datos. Ya no consulta a elTOQUE en tiempo real; los datos se actualizan periódicamente por un cron job interno.',
+      'Formato de la v1, para apps ya instaladas. Las nuevas usan /v2/tasas.',
   })
   @ApiOkResponse({
     description: 'Último snapshot de tasas guardado.',
@@ -26,6 +30,7 @@ export class TasasController {
   })
   @Get()
   async getTasas() {
+    await this.mercado.asegurarTasas();
     const snapshot = this.tasasHistoryService.getUltimoSnapshot();
 
     if (!snapshot) {

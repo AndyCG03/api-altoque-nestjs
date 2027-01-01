@@ -1,6 +1,6 @@
 {
   "name": "eltoque-nest-api",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "API NestJS que redirige/proxya peticiones hacia https://tasas.eltoque.com",
   "scripts": {
     "build": "nest build",

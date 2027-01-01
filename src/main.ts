@@ -7,18 +7,21 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.enableCors();
+  // Hostinger sirve detrás de un proxy: sin esto, todos los usuarios comparten
+  // el mismo límite de peticiones.
+  app.getHttpAdapter().getInstance().set('trust proxy', 1);
 
   const swaggerConfig = new DocumentBuilder()
     .setTitle('eltoque-nest-api')
     .setDescription('API proxy hacia elTOQUE para consultar tasas de cambio.')
-    .setVersion('1.0.0')
+    .setVersion('2.0.0')
     .addTag('tasas')
     .addApiKey(
       {
         type: 'apiKey',
         in: 'header',
         name: 'x-api-key',
-        description: 'Token de elTOQUE obtenido en https://tasas-token.eltoque.com/',
+        description: 'Clave de la app (no el token de elTOQUE).',
       },
       'x-api-key',
     )

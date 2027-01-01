@@ -174,6 +174,22 @@ export class TasasHistoryService {
     return row !== null;
   }
 
+  /** Último valor guardado de cada día (hora de La Habana) desde `desde`. */
+  getCierresDiarios(
+    moneda: string,
+    desde: string,
+  ): Array<{ fecha: string; valor: number }> {
+    const filas = this.db.queryAll(
+      'SELECT fecha, valor FROM tasas_historica WHERE moneda = ? AND fecha >= ? ORDER BY fecha ASC',
+      [moneda, desde],
+    );
+    const porDia = new Map<string, number>();
+    for (const f of filas) {
+      porDia.set((f.fecha as string).slice(0, 10), f.valor as number);
+    }
+    return [...porDia].map(([fecha, valor]) => ({ fecha, valor }));
+  }
+
   /**
    * Trae el snapshot mas reciente guardado en la base de datos.
    * Es lo que ahora sirve el endpoint publico GET /tasas,

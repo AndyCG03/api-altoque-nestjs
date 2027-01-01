@@ -1,48 +1,47 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-// Si un lock es más viejo que esto, asumimos que el proceso que lo creó
-// murió sin liberarlo (crash, redeploy abrupto, etc.) y lo ignoramos.
-const LOCK_TTL_MS = 5 * 60 * 1000; // 5 minutos
+// Mayor que el intervalo máximo del cron (25 min): si el líder deja de
+// renovarlo, otra instancia puede tomarlo.
+const LOCK_TTL_MS = 35 * 60 * 1000;
+const PROPIETARIO = `${process.pid}-${Date.now()}`;
 
 function getLockPath(): string {
   const dbPath = process.env.DATABASE_PATH ?? path.join(process.cwd(), 'data.db');
   return path.join(path.dirname(dbPath), '.cron.lock');
 }
 
+function contenido(): string {
+  return `${PROPIETARIO}|${Date.now()}`;
+}
+
 /**
- * Intenta tomar el lock. Devuelve true si lo consiguió (puedes ejecutar el cron),
- * false si otra instancia ya lo tiene activo.
+ * Toma o renueva el lock. Devuelve true si esta instancia puede ejecutar el
+ * cron y false si otra lo tiene activo.
  */
 export function acquireLock(): boolean {
   const lockPath = getLockPath();
 
   try {
-    // 'wx' falla si el archivo YA existe. Esa verificación+creación es atómica
-    // a nivel de sistema de archivos, incluso entre dos procesos distintos.
-    fs.writeFileSync(lockPath, String(Date.now()), { flag: 'wx' });
+    // 'wx' falla si el archivo ya existe: creación atómica entre procesos.
+    fs.writeFileSync(lockPath, contenido(), { flag: 'wx' });
     return true;
   } catch (error: any) {
     if (error.code !== 'EEXIST') {
-      // Error raro (permisos, disco lleno, etc.) -> no bloqueamos la ejecución
+      // Error raro (permisos, disco lleno, etc.): no bloqueamos la ejecución.
       return true;
     }
 
-    // Ya existe un lock: revisamos si está vencido (proceso anterior murió sin liberarlo)
     try {
-      const contenido = fs.readFileSync(lockPath, 'utf-8');
-      const timestamp = Number(contenido);
-      const esViejo =
-        Number.isFinite(timestamp) && Date.now() - timestamp > LOCK_TTL_MS;
-
-      if (esViejo) {
-        fs.writeFileSync(lockPath, String(Date.now()), { flag: 'w' });
+      const [propietario, marca] = fs.readFileSync(lockPath, 'utf-8').split('|');
+      const caducado = Date.now() - Number(marca ?? propietario) > LOCK_TTL_MS;
+      if (propietario === PROPIETARIO || caducado) {
+        fs.writeFileSync(lockPath, contenido(), { flag: 'w' });
         return true;
       }
     } catch {
-      // si no se puede leer el lock, no arriesgamos: asumimos que sigue activo
+      // Si no se puede leer, asumimos que sigue activo.
     }
-
     return false;
   }
 }
@@ -50,8 +49,9 @@ export function acquireLock(): boolean {
 export function releaseLock(): void {
   const lockPath = getLockPath();
   try {
-    fs.unlinkSync(lockPath);
+    const [propietario] = fs.readFileSync(lockPath, 'utf-8').split('|');
+    if (propietario === PROPIETARIO) fs.unlinkSync(lockPath);
   } catch {
-    // si ya no existe, no pasa nada
+    // Si ya no existe, no pasa nada.
   }
 }
