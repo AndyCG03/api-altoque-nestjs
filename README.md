@@ -38,6 +38,7 @@ Detalle de cada respuesta en [API_CONTEXT.md](API_CONTEXT.md).
 ### Seguridad
 
 - La cabecera `x-api-key` es obligatoria; el servidor solo guarda su hash SHA-256.
+- Sin `API_KEY_HASH` ni `API_KEYS_INVITADOS`, la API rechaza todas las peticiones.
 - Para dar acceso a otra persona, crea una clave propia y añade su hash a
   `API_KEYS_INVITADOS` (`nombre:hash,otro:hash`). Al borrar su entrada pierde
   el acceso sin afectar a la app.

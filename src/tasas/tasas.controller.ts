@@ -7,6 +7,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { TasasHistoryService } from './tasas-history.service';
+import { TextoPipe } from '../common/texto.pipe';
 import { MercadoService } from '../mercado/mercado.service';
 
 @ApiTags('tasas')
@@ -89,11 +90,11 @@ export class TasasController {
   })
   @Get('historial')
   async getHistorial(
-    @Query('moneda') moneda?: string,
-    @Query('desde') desde?: string,
-    @Query('hasta') hasta?: string,
-    @Query('solo_cambios') soloCambios?: string,
-    @Query('incluir_variacion') incluirVariacion?: string,
+    @Query('moneda', TextoPipe) moneda?: string,
+    @Query('desde', TextoPipe) desde?: string,
+    @Query('hasta', TextoPipe) hasta?: string,
+    @Query('solo_cambios', TextoPipe) soloCambios?: string,
+    @Query('incluir_variacion', TextoPipe) incluirVariacion?: string,
   ) {
     if (!moneda || !desde || !hasta) {
       throw new BadRequestException('Debes enviar moneda, desde y hasta');
@@ -154,9 +155,9 @@ export class TasasController {
   })
   @Get('variacion')
   async getVariacion(
-    @Query('moneda') moneda?: string,
-    @Query('desde') desde?: string,
-    @Query('hasta') hasta?: string,
+    @Query('moneda', TextoPipe) moneda?: string,
+    @Query('desde', TextoPipe) desde?: string,
+    @Query('hasta', TextoPipe) hasta?: string,
   ) {
     if (!moneda || !desde || !hasta) {
       throw new BadRequestException('Debes enviar moneda, desde y hasta');

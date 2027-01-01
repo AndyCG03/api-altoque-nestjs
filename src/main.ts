@@ -10,6 +10,7 @@ async function bootstrap() {
   // Hostinger sirve detrás de un proxy: sin esto, todos los usuarios comparten
   // el mismo límite de peticiones.
   app.getHttpAdapter().getInstance().set('trust proxy', 1);
+  app.getHttpAdapter().getInstance().disable('x-powered-by');
 
   const swaggerConfig = new DocumentBuilder()
     .setTitle('eltoque-nest-api')

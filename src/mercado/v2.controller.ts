@@ -1,5 +1,6 @@
 import { BadRequestException, Controller, Get, Query } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { TextoPipe } from '../common/texto.pipe';
 import { MercadoService } from './mercado.service';
 
 @ApiTags('v2')
@@ -22,8 +23,8 @@ export class V2Controller {
   @ApiQuery({ name: 'dias', required: false, example: 30 })
   @Get('historico')
   historico(
-    @Query('moneda') moneda?: string,
-    @Query('dias') dias?: string,
+    @Query('moneda', TextoPipe) moneda?: string,
+    @Query('dias', TextoPipe) dias?: string,
   ) {
     const n = dias === undefined ? 90 : Number(dias);
     if (!Number.isInteger(n) || n < 1 || n > 90) {
